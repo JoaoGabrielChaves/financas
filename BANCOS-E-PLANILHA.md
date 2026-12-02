@@ -96,6 +96,28 @@ A planilha passa a ser um **espelho do app**. Faça as edições no app, porque 
 
 Se perder a chave ou quiser cortar o acesso: **Revogar** ou **Gerar nova chave** no app.
 
+## 7. Abas por ano (formato da sua planilha pessoal)
+
+A planilha abre nas abas **2026, 2027, 2028** e **Economia**, no mesmo formato da sua planilha antiga. Cada mês é um bloco com os dias de 1 a 31, as colunas Entrada, Saída, Diário e Saldo, os totais, a Saída Total e a Performance. As cores do saldo também são as mesmas. Tudo é preenchido sozinho a partir do app.
+
+| Coluna | O que entra |
+|---|---|
+| **Entrada** | Receitas pessoais, pró-labore e distribuição de lucros |
+| **Saída** | Despesas pessoais **fixas**, aportes na empresa e parcelas de cartão, no dia do vencimento da fatura |
+| **Diário** | Despesas pessoais **variáveis**: mercado, Uber, iFood… |
+| **Saldo** | Acumulado do ano, continuando de um ano para o outro |
+
+- **Dias que já passaram:** mostram o que realmente aconteceu.
+- **Dias futuros:** mostram a previsão, como você fazia à mão:
+  - as contas recorrentes do app (salário, plano de saúde, assinaturas…);
+  - os lançamentos em aberto;
+  - no Diário, a **verba diária** (R$ 48,38). Para mudar esse valor, edite a célula **C20** da aba **13 Configurações**.
+- **Aba Economia:** a economia do mês é a Performance (entradas − saídas − diário).
+
+**Para importar o histórico da planilha antiga:** no app, vá em *Ajustes → Bancos e integrações → Importar histórico (.json)* e escolha o arquivo `historico-planilha-antiga.json`.
+- Entra só o que é **anterior** à data de início do controle no app. Daí em diante, quem registra são os bancos.
+- As contas fixas viram recorrentes para alimentar a previsão.
+
 ---
 
 ### Problemas comuns

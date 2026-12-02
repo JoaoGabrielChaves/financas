@@ -1,5 +1,5 @@
 // Service worker: app funciona offline (shell em cache); dados vêm do Supabase/cache local.
-const VERSION = 'fin-v4';
+const VERSION = 'fin-v5';
 const SHELL = ['./', './index.html', './css/styles.css', './js/app.js', './js/db.js', './js/engine.js', './js/ui.js',
   './js/views.js', './js/schema.js', './js/bankmap.js', './js/bank-ui.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './demo-data.json'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
