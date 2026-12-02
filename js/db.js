@@ -1,5 +1,6 @@
 // Camada de dados: cache local (funciona offline) + sincronização com o Supabase.
 // Tabela única `items` (id, user_id, kind, data jsonb, deleted, updated_at) protegida por RLS.
+import { hashId } from './bankmap.js';
 const LS_DATA = 'fin:data', LS_OUT = 'fin:outbox', LS_CFG = 'fin:cfg', LS_SYNC = 'fin:lastSync';
 export const KINDS = ['settings', 'account', 'card', 'category', 'subcategory', 'client', 'tx', 'recurring', 'installment',
   'project', 'goal', 'asset', 'note', 'banklink', 'exporttoken'];
@@ -134,16 +135,21 @@ export const functionsUrl = () => (getCfg().url ? getCfg().url + '/functions/v1/
 export function useLocalMode() { setCfg({ mode: 'local' }); state.mode = 'local'; outbox = []; persist(); emit(); }
 export function disconnect() { setCfg({}); state.mode = 'none'; emit(); }
 
+// a tabela usa UUID como chave: ids que não são UUID (ex.: "settings", "sheet-token") viram um UUID fixo derivado deles
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const rowId = async (kind, id) => (UUID_RE.test(id) ? id : hashId(`${kind}:${id}`));
+
 async function flush() {
   if (state.mode !== 'cloud' || !sb || !session || !navigator.onLine || !outbox.length || syncing) return;
   syncing = true;
   try {
     const batch = outbox.slice(0, 500);
-    const rows = batch.map((o) => {
+    const rows = await Promise.all(batch.map(async (o) => {
       const rec = store[o.kind]?.[o.id] || { id: o.id, _deleted: true };
       const { _ts, _deleted, ...data } = rec;
-      return { id: o.id, kind: o.kind, data, deleted: !!_deleted || o.op === 'del', updated_at: new Date().toISOString() };
-    });
+      data.id = o.id; // id original do app (ex.: "settings") viaja dentro do registro
+      return { id: await rowId(o.kind, o.id), kind: o.kind, data, deleted: !!_deleted || o.op === 'del', updated_at: new Date().toISOString() };
+    }));
     const { error } = await sb.from('items').upsert(rows, { onConflict: 'id' });
     if (error) throw error;
     const done = new Set(batch.map((o) => o.kind + o.id));
@@ -168,16 +174,17 @@ export async function sync() {
       if (error) throw error;
       got = data.length;
       for (const row of data) {
-        const pending = outbox.some((o) => o.id === row.id);
-        if (pending) continue; // alteração local mais recente ainda não enviada
-        if (row.deleted) (store[row.kind] ||= {})[row.id] = { id: row.id, _deleted: true, _ts: Date.parse(row.updated_at) };
-        else (store[row.kind] ||= {})[row.id] = { ...row.data, id: row.id, _ts: Date.parse(row.updated_at) };
+        const id = row.data?.id || row.id;
         if (row.updated_at > newest) newest = row.updated_at;
+        const pending = outbox.some((o) => o.kind === row.kind && o.id === id);
+        if (pending) continue; // alteração local mais recente ainda não enviada
+        if (row.deleted) (store[row.kind] ||= {})[id] = { id, _deleted: true, _ts: Date.parse(row.updated_at) };
+        else (store[row.kind] ||= {})[id] = { ...row.data, id, _ts: Date.parse(row.updated_at) };
       }
       from += page;
     } while (got === page);
     localStorage.setItem(LS_SYNC, newest);
-    state.lastError = '';
+    if (!outbox.length) state.lastError = ''; // não esconde falha de envio
     persist(); emit();
   } catch (e) {
     state.lastError = 'Falha ao sincronizar: ' + (e.message || e); emit();
