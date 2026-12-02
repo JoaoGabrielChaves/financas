@@ -565,6 +565,9 @@ function bancosTab(D) {
     <p class="mut">Funciona com qualquer banco, sem configurar nada: baixe o extrato no app/site do banco (OFX ou CSV) e importe aqui. Nada é importado duas vezes, mesmo que os arquivos se sobreponham.</p>
     ${targets.length ? `<div class="btns"><select id="stmtTarget" aria-label="Conta do extrato">${targets.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
       <label class="btn">Escolher arquivo…<input type="file" accept=".ofx,.csv,.txt,.qfx" data-act="stmt" hidden></label></div>` : '<p class="note">Cadastre primeiro a conta ou o cartão (abas Contas e Cartões).</p>'}
+    <h3 class="sub">Histórico da planilha antiga</h3>
+    <p class="mut">Traz os lançamentos que você registrou na sua planilha pessoal antes de começar a usar o app, e cria as contas fixas (salário, plano de saúde, assinaturas…) como recorrentes para a previsão.</p>
+    <div class="btns"><label class="btn">Importar histórico (.json)…<input type="file" accept=".json" data-act="hist" hidden></label></div>
     <h3 class="sub">Google Sheets</h3>
     <p class="mut">A planilha copia automaticamente os dados do app (a cada 15 minutos). Gere uma chave e cole no script da planilha — passo a passo no guia <b>BANCOS-E-PLANILHA.md</b>.</p>
     ${cloud ? `<p>${tok ? `Chave ativa, criada em ${when(tok.criado)}.` : 'Nenhuma chave gerada.'}</p>

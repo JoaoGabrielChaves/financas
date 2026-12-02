@@ -298,6 +298,10 @@ document.addEventListener('change', (e) => {
     inv[m] = { ...(inv[m] || {}), [k]: +el.value || 0 }; saveSettings({ invPlan: inv }); return;
   }
   if (el.dataset.note) { db.put('note', { id: 'note-' + el.dataset.note, month: +el.dataset.note, texto: el.value }); toast('Observação salva.'); return; }
+  if (el.dataset.act === 'hist' && el.files[0]) {
+    const f = el.files[0]; el.value = '';
+    return f.text().then((t) => B.importHistorico(JSON.parse(t))).catch((e) => toast('Arquivo inválido: ' + e.message, 'err'));
+  }
   if (el.dataset.act === 'stmt' && el.files[0]) {
     const f = el.files[0]; el.value = '';
     return B.importStatement(f, document.getElementById('stmtTarget')?.value);

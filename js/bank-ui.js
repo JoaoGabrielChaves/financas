@@ -2,6 +2,46 @@
 import * as db from './db.js';
 import { esc, brl, dBR, modal, toast, confirmBox } from './ui.js';
 import { buildImport, parseOFX, parseCSV, uncatCategories, normDesc, sha256hex, UNCAT } from './bankmap.js';
+import { todayISO } from './engine.js';
+
+// ------------------------------------------------------------------ histórico da planilha antiga
+/** importa lançamentos anteriores à data de início do controle + recorrentes, sem duplicar */
+export async function importHistorico(data) {
+  if (data?.tipo !== 'financas-historico') throw new Error('não é um arquivo de histórico.');
+  const s = db.snapshot();
+  const ini = s.settings?.dataInicio || '9999-12-31', hoje = todayISO();
+  const ids = db.allIds('tx');
+  const all = data.lancamentos || [];
+  const tx = all.filter((t) => t.pag < ini && t.pag <= hoje && !ids.has(t.id));
+  const depois = all.filter((t) => t.pag >= ini).length, ja = all.filter((t) => ids.has(t.id)).length;
+  const recs = (data.recorrentes || []).filter((r) => !s.recurring.some((x) => (x.nome || '').trim().toLowerCase() === r.nome.toLowerCase()));
+  const key = (c) => `${c.nome}|${c.tipo}|${c.origem}`;
+  const have = new Set(s.category.map(key));
+  const cats = [...(data.categorias || [])];
+  for (const t of [...tx, ...recs]) {
+    const c = { nome: t.cat, tipo: t.tipo, origem: t.origem || 'Pessoal' };
+    if (c.nome && !cats.some((x) => key(x) === key(c))) cats.push(c);
+  }
+  const newCats = cats.filter((c) => !have.has(key(c)));
+  const sum = (tipo) => tx.filter((t) => t.tipo === tipo).reduce((a, t) => a + t.real, 0);
+  const meses = [...new Set(tx.map((t) => t.pag.slice(0, 7)))].sort();
+  modal('Importar histórico da planilha antiga', `
+    <p><b>${tx.length}</b> lançamento(s)${meses.length ? ` de ${dBR(meses[0] + '-01').slice(3)} a ${dBR(meses[meses.length - 1] + '-01').slice(3)}` : ''} — entradas ${brl(sum('Receita'))}, saídas ${brl(sum('Despesa'))}.</p>
+    ${depois ? `<p class="mut small">${depois} lançamento(s) ficam de fora porque são a partir de ${dBR(ini)}, quando o app (e os bancos) já controlam tudo.</p>` : ''}
+    ${ja ? `<p class="mut small">${ja} já tinham sido importados antes.</p>` : ''}
+    <label class="chk"><input type="checkbox" name="rec" ${recs.length ? 'checked' : 'disabled'}> Criar ${recs.length} conta(s) recorrente(s) para a previsão: ${esc(recs.map((r) => r.nome).join(', ') || 'nenhuma nova')}</label>
+    ${newCats.length ? `<p class="mut small">Categorias novas: ${esc(newCats.map((c) => c.nome).join(', '))}.</p>` : ''}
+    <p class="note">Os lançamentos entram como pagos/recebidos, sem conta vinculada (não alteram o saldo das suas contas no app) e aparecem nas abas por ano da planilha.</p>`, {
+    submitLabel: 'Importar',
+    onSubmit: (f) => {
+      if (!tx.length && !(f.rec.checked && recs.length)) return;
+      if (newCats.length) db.putMany('category', newCats.map((c) => ({ ...c })));
+      if (tx.length) db.putMany('tx', tx);
+      if (f.rec.checked && recs.length) db.putMany('recurring', recs);
+      toast(`Histórico importado: ${tx.length} lançamento(s)${f.rec.checked ? `, ${recs.length} recorrente(s)` : ''}.`, 'ok');
+    },
+  });
+}
 
 const LS_BANK = 'fin:lastBankSync';
 const errMsg = (e) => e?.message || String(e);
