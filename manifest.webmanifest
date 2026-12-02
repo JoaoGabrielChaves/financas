@@ -1,0 +1,23 @@
+{
+  "name": "Finanças — Pessoal + Empresa",
+  "short_name": "Finanças",
+  "description": "Controle e planejamento financeiro pessoal e empresarial.",
+  "lang": "pt-BR",
+  "start_url": "./#/painel",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#F9FAFB",
+  "theme_color": "#111827",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Novo lançamento", "url": "./#/lancamentos?novo=1" },
+    { "name": "Projeção", "url": "./#/projecao" }
+  ]
+}
