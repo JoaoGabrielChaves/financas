@@ -222,3 +222,16 @@ input.note-in { width: 260px; text-align: left; }
   input.cell { width: 62px; }
 
 }
+
+/* bancos e integrações */
+.banks { display: grid; gap: 8px; margin: 8px 0 12px; }
+.bank { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.bank:hover { background: var(--soft); }
+.bank small { display: block; color: var(--mut); }
+.bank .r { text-align: right; }
+.revbox { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.map-row small { display: block; color: var(--mut); }
+.secret { font-family: ui-monospace, monospace; word-break: break-all; background: var(--soft); padding: 8px 10px; border-radius: 8px; user-select: all; }
+.prev-t { max-height: 260px; overflow: auto; }
+@media (max-width: 860px) { .bank, .revbox { flex-direction: column; align-items: stretch; } .bank .r { text-align: left; } .map-row { grid-template-columns: 1fr; } }

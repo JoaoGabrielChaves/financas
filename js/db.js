@@ -2,7 +2,7 @@
 // Tabela única `items` (id, user_id, kind, data jsonb, deleted, updated_at) protegida por RLS.
 const LS_DATA = 'fin:data', LS_OUT = 'fin:outbox', LS_CFG = 'fin:cfg', LS_SYNC = 'fin:lastSync';
 export const KINDS = ['settings', 'account', 'card', 'category', 'subcategory', 'client', 'tx', 'recurring', 'installment',
-  'project', 'goal', 'asset', 'note'];
+  'project', 'goal', 'asset', 'note', 'banklink', 'exporttoken'];
 
 const listeners = new Set();
 let store = load();
@@ -27,6 +27,8 @@ export function snapshot() {
   out.settings = out.settings[0] || null;
   return out;
 }
+/** todos os ids já usados num tipo, inclusive excluídos (a importação nunca recria o que você apagou) */
+export const allIds = (kind) => new Set(Object.keys(store[kind] || {}));
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
 
 export function put(kind, rec) {
@@ -114,6 +116,21 @@ export async function signOut() {
   localStorage.removeItem(LS_SYNC); localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_OUT);
   store = {}; outbox = []; state.user = null; emit();
 }
+/** chama a Edge Function "financas" do seu Supabase (Open Finance) */
+export async function invoke(action, body = {}) {
+  if (state.mode !== 'cloud' || !sb || !session) throw new Error('Conecte o app ao Supabase e faça login para usar esta função.');
+  if (!navigator.onLine) throw new Error('Sem internet.');
+  const { data, error } = await sb.functions.invoke('financas', { body: { action, ...body } });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ }
+    if (error.context?.status === 404 || /not found/i.test(msg)) msg = 'A função "financas" ainda não foi criada no Supabase (veja o guia BANCOS-E-PLANILHA.md).';
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+export const functionsUrl = () => (getCfg().url ? getCfg().url + '/functions/v1/financas' : '');
 export function useLocalMode() { setCfg({ mode: 'local' }); state.mode = 'local'; outbox = []; persist(); emit(); }
 export function disconnect() { setCfg({}); state.mode = 'none'; emit(); }
 

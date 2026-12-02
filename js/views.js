@@ -1,7 +1,7 @@
 // Telas do app. Cada função recebe ctx = { M (modelo calculado), D (dados), ui (filtros) } e devolve HTML.
 import { esc, brl, brl0, pct, kpi, section, table, chart, hbars, bar, mLabel, mLong, dBR, sign, COLORS as C, MESES } from './ui.js';
 import { VIEW_NAME, SCEN, H, isOpen, isPaid, mi, PL, DL, AP } from './engine.js';
-import { state, getCfg } from './db.js';
+import { state, getCfg, functionsUrl } from './db.js';
 
 const ORIG = { P: 'Pessoal', E: 'Empresarial' };
 const n = (x) => +x || 0;
@@ -42,7 +42,9 @@ export function painel({ M, D, ui }) {
   const ms = Array.from({ length: 12 }, (_, i) => m - 11 + i);
   const lab = ms.map(mLabel);
   const P = M.proj[v];
+  const nRev = D.tx.filter((t) => t.revisar).length + D.installment.filter((p) => p.revisar).length;
   const alerts = [
+    ['Importados do banco para revisar', nRev, 'confira categoria e tipo', 'amber', '#/lancamentos?f=revisar'],
     ['Contas vencidas', I.nVenc, `${brl0(I.aPagarVenc)} em aberto`, 'red', '#/lancamentos?f=alerta'],
     ['Recebimentos atrasados', I.nAtr, `${brl0(I.aReceberAtr)} a cobrar`, 'red', '#/lancamentos?f=alerta'],
     ['Categorias acima do orçamento no mês', over, v === 'E' ? 'veja Empresa' : 'veja Pessoal / Empresa', 'amber', v === 'E' ? '#/empresa' : '#/pessoal'],
@@ -94,14 +96,16 @@ export function painel({ M, D, ui }) {
 
 // ======================================================================= LANÇAMENTOS
 export function lancamentos({ M, D, ui, query }) {
-  const f = { per: ui.lperiod || 'mes', tipo: ui.ltipo || '', status: ui.lstatus || '', q: ui.lq || '', alerta: query.f === 'alerta' || ui.lalerta };
+  const f = { per: ui.lperiod || 'mes', tipo: ui.ltipo || '', status: query.f === 'revisar' ? 'revisar' : ui.lstatus || '', q: ui.lq || '', alerta: query.f === 'alerta' || ui.lalerta };
+  const nRev = D.tx.filter((t) => t.revisar).length, nRevP = D.installment.filter((p) => p.revisar).length;
   const { m, v } = ui;
   let rows = D.tx.filter((t) => t.desc);
   if (f.alerta) rows = rows.filter((t) => M.alerts[t.id]);
+  else if (f.status === 'revisar') rows = rows.filter((t) => t.revisar);
   else if (f.per === 'mes') rows = rows.filter((t) => [t.comp, t.venc, t.pag].some((d) => d && mi(d) === m));
   if (v !== 'C') rows = rows.filter((t) => t.origem === ORIG[v] || (t.tipo === 'Transferência' && [PL, DL, AP].includes(t.cat)));
   if (f.tipo) rows = rows.filter((t) => t.tipo === f.tipo);
-  if (f.status === 'aberto') rows = rows.filter((t) => isOpen(t.status)); else if (f.status) rows = rows.filter((t) => t.status === f.status);
+  if (f.status === 'revisar') { /* já filtrado */ } else if (f.status === 'aberto') rows = rows.filter((t) => isOpen(t.status)); else if (f.status) rows = rows.filter((t) => t.status === f.status);
   if (f.q) { const q = f.q.toLowerCase(); rows = rows.filter((t) => [t.desc, t.cat, t.cli, t.proj, t.conta, t.obs].some((x) => x && String(x).toLowerCase().includes(q))); }
   const dateOf = (t) => (isPaid(t.status) ? t.pag : t.venc) || t.comp || '';
   rows.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
@@ -115,7 +119,7 @@ export function lancamentos({ M, D, ui, query }) {
     const al = M.alerts[t.id];
     return `<div class="tx ${t.status === 'Cancelado' ? 'cancel' : ''} ${al === 'Possível duplicado' ? 'dup' : ''}" data-act="edit" data-kind="tx" data-id="${t.id}">
       <div class="tx-d">${dBR(dateOf(t)).slice(0, 5)}<small>${dateOf(t).slice(0, 4)}</small></div>
-      <div class="tx-m"><b>${esc(t.desc)}</b><small>${esc(t.cat || '')}${t.conta ? ' · ' + esc(t.conta) : ''}${t.tipo === 'Transferência' && t.dest ? ' → ' + esc(t.dest) : ''}${t.proj ? ' · ' + esc(t.proj) : ''}</small>${al ? `<span class="chip ${/atras|Venc|Falta|Origem/.test(al) ? 'red' : 'amber'}">${esc(al)}</span>` : ''}</div>
+      <div class="tx-m"><b>${esc(t.desc)}</b><small>${esc(t.cat || '')}${t.conta ? ' · ' + esc(t.conta) : ''}${t.tipo === 'Transferência' && t.dest ? ' → ' + esc(t.dest) : ''}${t.proj ? ' · ' + esc(t.proj) : ''}</small>${al ? `<span class="chip ${/atras|Venc|Falta|Origem/.test(al) ? 'red' : 'amber'}">${esc(al)}</span>` : ''}${t.revisar ? `<span class="chip blue">Revisar · ${esc(t.fonte || 'importado')}</span>` : ''}</div>
       <div class="tx-s"><span class="st st-${(t.status || '').toLowerCase()}">${esc(t.status || '')}</span><small>${t.origem === 'Empresarial' ? 'PJ' : 'PF'}</small></div>
       <div class="tx-v ${sg}">${t.tipo === 'Despesa' ? '−' : t.tipo === 'Receita' ? '+' : '⇄'} ${brl(amt)}</div>
       <div class="tx-a">${isOpen(t.status) ? `<button class="btn sm ok" data-act="pay" data-id="${t.id}" title="Marcar como ${t.tipo === 'Receita' ? 'recebido' : 'pago'}">✓</button>` : ''}<button class="icon sm" data-act="dup" data-id="${t.id}" title="Duplicar">⧉</button></div>
@@ -126,9 +130,10 @@ export function lancamentos({ M, D, ui, query }) {
     <input type="search" placeholder="Buscar descrição, categoria, cliente…" value="${esc(f.q)}" data-setui="lq">
     ${sel('lperiod', [['mes', 'Só o mês selecionado'], ['todos', 'Todos os períodos']], f.per)}
     ${sel('ltipo', [['', 'Todos os tipos'], ['Receita', 'Receitas'], ['Despesa', 'Despesas'], ['Transferência', 'Transferências']], f.tipo)}
-    ${sel('lstatus', [['', 'Todos os status'], ['aberto', 'Em aberto'], ['Pago', 'Pago'], ['Recebido', 'Recebido'], ['Cancelado', 'Cancelado']], f.status)}
+    ${sel('lstatus', [['', 'Todos os status'], ['aberto', 'Em aberto'], ['Pago', 'Pago'], ['Recebido', 'Recebido'], ['Cancelado', 'Cancelado'], ['revisar', `A revisar (${nRev})`]], f.status)}
     <label class="chk"><input type="checkbox" data-setui="lalerta" ${f.alerta ? 'checked' : ''}> Só com alerta</label>
   </div>
+  ${f.status === 'revisar' ? `<div class="note revbox"><span>Lançamentos trazidos do banco. Toque em cada um para conferir tipo, categoria e origem — ao salvar, ele sai da fila e o app aprende a classificação para as próximas importações.${nRevP ? ` Há também <a href="#/cartoes">${nRevP} compra(s) parcelada(s)</a> para revisar.` : ''}</span>${rows.length ? '<button class="btn sm" data-act="reviewall">Marcar todos como revisados</button>' : ''}</div>` : ''}
   <div class="sumline"><span>${rows.length} lançamentos</span><span class="pos">Receitas ${brl(rec)}</span><span class="neg">Despesas ${brl(desp)}</span><span>Saldo ${brl(rec - desp)}</span></div>
   <div class="txlist">${list || '<p class="empty">Nenhum lançamento para estes filtros.</p>'}</div>
   ${rows.length > limit ? `<button class="btn ghost wide" data-setui="llimit" data-val="${limit + 300}">Mostrar mais (${rows.length - limit})</button>` : ''}`;
@@ -360,7 +365,7 @@ export function cartoes({ M, ui }) {
   <div class="ccards">${cards || '<p class="empty">Cadastre seus cartões.</p>'}</div>
   ${section('Previsão das próximas faturas', table([{ label: 'Cartão', get: (c) => c.nome }, ...js.map((j) => ({ label: mLabel(M.cur + j), get: (c) => c.faturas[j], fmt: brl0, num: 1 })), { label: 'Total', get: (c) => c.faturas.reduce((a, b) => a + b, 0), fmt: brl0, num: 1, cls: 'b' }], M.cards))}
   ${section('Compras parceladas', table([
-    { label: 'Compra', get: (p) => `<b>${esc(p.desc)}</b><small>${esc(p.cat)} · ${esc(p.cartao)}</small>`, html: 1 },
+    { label: 'Compra', get: (p) => `<b>${esc(p.desc)}</b><small>${esc(p.cat)} · ${esc(p.cartao)}</small>${p.revisar ? '<span class="chip blue">Revisar</span>' : ''}`, html: 1 },
     { label: 'Data', get: (p) => dBR(p.data) }, { label: 'Total', get: (p) => n(p.total), fmt: brl, num: 1 },
     { label: 'Parcela', get: (p) => p.parc, fmt: brl, num: 1 }, { label: 'Pagas', get: (p) => `${p.billed}/${p.n}`, num: 1 },
     { label: 'Restantes', get: (p) => p.remaining, num: 1 }, { label: 'Pendente', get: (p) => p.pend, fmt: brl, num: 1 },
@@ -491,7 +496,7 @@ export function anual({ M, D, ui }) {
 // ======================================================================= AJUSTES
 export function ajustes({ M, D, ui }) {
   const tab = ui.atab || 'params';
-  const tabs = [['params', 'Parâmetros'], ['account', 'Contas'], ['card', 'Cartões'], ['category', 'Categorias'], ['subcategory', 'Subcategorias'], ['client', 'Clientes'], ['sync', 'Conexão e backup']];
+  const tabs = [['params', 'Parâmetros'], ['account', 'Contas'], ['card', 'Cartões'], ['category', 'Categorias'], ['subcategory', 'Subcategorias'], ['client', 'Clientes'], ['bancos', 'Bancos e integrações'], ['sync', 'Conexão e backup']];
   const S = M.S;
   const cfg = getCfg();
   let body = '';
@@ -508,6 +513,8 @@ export function ajustes({ M, D, ui }) {
       ${p('mesesHist', 'Meses de histórico para média de variáveis', 'num', '', '1')}
       <label class="fld full"><span>Formas de pagamento (uma por linha)</span><textarea rows="4" data-setting="formas" data-type="lines">${esc((S.formas?.length ? S.formas : ['Pix', 'Débito', 'Cartão de crédito', 'Boleto', 'Débito automático', 'Transferência (TED)', 'Dinheiro']).join('\n'))}</textarea></label>
     </div><p class="note">As alterações são salvas automaticamente.</p>`;
+  } else if (tab === 'bancos') {
+    body = bancosTab(D);
   } else if (tab === 'sync') {
     const st = state.mode === 'cloud' ? (state.user ? `Conectado ao Supabase como <b>${esc(state.user.email)}</b>` : 'Supabase configurado — faça login.') : state.mode === 'local' ? 'Modo local: os dados ficam só neste navegador.' : 'Não configurado';
     body = `<p>${st}</p>${state.lastError ? `<p class="neg">${esc(state.lastError)}</p>` : ''}
@@ -535,6 +542,34 @@ export function ajustes({ M, D, ui }) {
     ${k === 'category' ? '<p class="note">As categorias internas (Pró-labore, Distribuição de lucros, Aporte na empresa, Transferência entre contas, Pagamento de fatura) não devem ser renomeadas.</p>' : ''}`;
   }
   return `<div class="tabs">${tabs.map(([k, l]) => `<button data-setui="atab" data-val="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${section(tabs.find((t) => t[0] === tab)[1], body)}`;
+}
+
+function bancosTab(D) {
+  const cloud = state.mode === 'cloud' && state.user;
+  const when = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const links = D.banklink.map((l) => {
+    const u = l.ultimo;
+    const res = !u ? 'Ainda não sincronizado' : u.erros?.length ? `<span class="neg">${esc(u.erros.join(' · '))}</span>` : `${u.novos} novo(s)${u.parcelados ? `, ${u.parcelados} parcelada(s)` : ''}${u.duplicados ? `, ${u.duplicados} já lançado(s)` : ''}`;
+    const contas = Object.values(l.contas || {}).filter(Boolean);
+    return `<div class="bank" data-act="bankedit" data-id="${l.id}"><div><b>${esc(l.nome)}</b><small>${contas.length ? esc(contas.join(' · ')) : '<span class="neg">nenhuma conta vinculada</span>'}</small></div>
+      <div class="r"><small>Última busca: ${when(u?.em)}</small><small>${res}</small></div></div>`;
+  }).join('');
+  const targets = [...D.account.map((a) => a.nome), ...D.card.map((c) => c.nome)].filter(Boolean);
+  const tok = D.exporttoken[0];
+  const off = '<p class="note">Disponível com o app conectado ao Supabase e logado.</p>';
+  return `<h3 class="sub">Open Finance — busca automática nos bancos</h3>
+    <p class="mut">Pelo <b>Meu Pluggy</b> (gratuito para uso pessoal, até 5 conexões), o app busca as transações das suas contas e cartões automaticamente. Elas entram como <b>“A revisar”</b>: você confere a categoria e o app aprende para as próximas.</p>
+    ${cloud ? `${links ? `<div class="banks">${links}</div>` : '<p class="empty">Nenhuma conexão bancária ainda.</p>'}
+    <div class="btns"><button class="btn primary" data-act="banknew">+ Conexão bancária</button>${links ? '<button class="btn" data-act="banksync">Buscar transações agora</button>' : ''}<button class="btn ghost" data-act="bankping">Testar configuração</button><button class="btn ghost" data-act="bankcron">Busca automática (agendamento)</button></div>` : off}
+    <h3 class="sub">Importar extrato (OFX ou CSV)</h3>
+    <p class="mut">Funciona com qualquer banco, sem configurar nada: baixe o extrato no app/site do banco (OFX ou CSV) e importe aqui. Nada é importado duas vezes, mesmo que os arquivos se sobreponham.</p>
+    ${targets.length ? `<div class="btns"><select id="stmtTarget" aria-label="Conta do extrato">${targets.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+      <label class="btn">Escolher arquivo…<input type="file" accept=".ofx,.csv,.txt,.qfx" data-act="stmt" hidden></label></div>` : '<p class="note">Cadastre primeiro a conta ou o cartão (abas Contas e Cartões).</p>'}
+    <h3 class="sub">Google Sheets</h3>
+    <p class="mut">A planilha copia automaticamente os dados do app (a cada 15 minutos). Gere uma chave e cole no script da planilha — passo a passo no guia <b>BANCOS-E-PLANILHA.md</b>.</p>
+    ${cloud ? `<p>${tok ? `Chave ativa, criada em ${when(tok.criado)}.` : 'Nenhuma chave gerada.'}</p>
+    <div class="btns"><button class="btn" data-act="sheettoken">${tok ? 'Gerar nova chave (a antiga para de funcionar)' : 'Gerar chave da planilha'}</button>${tok ? '<button class="btn ghost danger" data-act="sheetrevoke">Revogar</button>' : ''}</div>
+    <p class="note">Endereço da função: <code>${esc(functionsUrl() || '—')}</code></p>` : off}`;
 }
 
 // ======================================================================= AJUDA

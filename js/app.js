@@ -3,6 +3,7 @@ import { compute, todayISO, mi, isOpen } from './engine.js';
 import * as V from './views.js';
 import { SCHEMA, TITLE } from './schema.js';
 import { esc, modal, formHtml, readForm, bindDynamic, toast, confirmBox, MESES } from './ui.js';
+import * as B from './bank-ui.js';
 
 const ICON = {
   painel: 'M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z',
@@ -131,6 +132,7 @@ async function afterLogin() {
     m.el.querySelector('[data-x="demo"]').onclick = async () => { m.close(); await loadDemo(); };
   }
   render();
+  B.autoBankSync();
 }
 async function demoData() { return (await fetch('./demo-data.json')).json(); }
 async function seedBlank() {
@@ -154,15 +156,19 @@ function openForm(kind, rec = null, preset = {}) {
   if (kind === 'tx' && isNew) { const t = todayISO(); base.comp ||= t; base.venc ||= base.comp; }
   const del = !isNew ? '<button type="button" class="btn danger ghost" data-x="del">Excluir</button>' : '';
   const dup = !isNew && kind === 'tx' ? '<button type="button" class="btn ghost" data-x="dup">Duplicar</button>' : '';
-  const m = modal(`${isNew ? 'Novo' : 'Editar'} ${TITLE[kind]}`, formHtml(fields, base) + (kind === 'tx' ? txHint() : ''), {
+  const revNote = rec?.revisar ? `<p class="note">Importado (${esc(rec.fonte || 'banco')})${rec.descBanco ? ` — no extrato: <b>${esc(rec.descBanco)}</b>` : ''}. Confira tipo, categoria e origem; ao salvar, sai da fila de revisão e o app aprende esta classificação.</p>` : '';
+  const m = modal(`${isNew ? 'Novo' : rec?.revisar ? 'Revisar' : 'Editar'} ${TITLE[kind]}`, revNote + formHtml(fields, base) + (kind === 'tx' ? txHint() : ''), {
+    submitLabel: rec?.revisar ? 'Salvar e marcar revisado' : 'Salvar',
     extraButtons: del + dup,
     onSubmit: (form) => {
       const data = readForm(form, fields);
       if (kind === 'tx') normalizeTx(data);
       if (kind === 'category' && rec?.nome && rec.nome !== data.nome) renameCategory(rec.nome, data.nome);
       if (['account', 'card'].includes(kind) && rec?.nome && rec.nome !== data.nome) renameAccount(rec.nome, data.nome);
-      db.put(kind, { ...(rec || {}), ...data, id: rec?.id });
+      if (rec?.revisar) data.revisar = false;
+      const saved = db.put(kind, { ...(rec || {}), ...data, id: rec?.id });
       toast(isNew ? 'Salvo.' : 'Atualizado.');
+      if (rec?.revisar && kind === 'tx') setTimeout(() => B.applySimilar(saved), 300);
     },
   });
   const form = m.el.querySelector('form');
@@ -258,6 +264,14 @@ document.addEventListener('click', async (e) => {
   if (act === 'export') return download(`financas-backup-${todayISO()}.json`, JSON.stringify(db.exportAll(), null, 1), 'application/json');
   if (act === 'exportcsv') return exportCsv();
   if (act === 'demo') { if (await confirmBox('Substituir TODOS os dados atuais pelos dados de exemplo?')) await loadDemo(); return; }
+  if (act === 'reviewall') return B.reviewAll();
+  if (act === 'banknew') return B.bankForm();
+  if (act === 'bankedit') { const l = db.snapshot().banklink.find((x) => x.id === a.dataset.id); if (l) B.bankForm(l); return; }
+  if (act === 'banksync') return B.bankSync();
+  if (act === 'bankping') return B.bankPing();
+  if (act === 'bankcron') return B.cronSetup();
+  if (act === 'sheettoken') return B.sheetToken();
+  if (act === 'sheetrevoke') return B.sheetRevoke();
   if (act === 'wipe') { if (await confirmBox('Apagar TODOS os dados (inclusive na nuvem)? Faça um backup antes. Não dá para desfazer.')) { await db.wipe(); toast('Dados apagados.'); } return; }
 });
 document.addEventListener('change', (e) => {
@@ -265,6 +279,7 @@ document.addEventListener('change', (e) => {
   if (el.dataset.setui !== undefined && el.dataset.val === undefined) {
     const v = el.type === 'checkbox' ? el.checked : el.value;
     ui[el.dataset.setui] = typeof v === 'string' && v !== '' && !isNaN(+v) && el.tagName === 'SELECT' && /^(cmpA|cmpB|ano|anoCmp)$/.test(el.dataset.setui) ? +v : v;
+    if (el.dataset.setui === 'lstatus' && location.hash.includes('f=revisar')) location.hash = '#/lancamentos';
     if (el.dataset.setui === 'lperiod' || el.dataset.setui === 'lalerta') { ui.llimit = 150; if (el.dataset.setui === 'lalerta' && !el.checked && location.hash.includes('f=alerta')) location.hash = '#/lancamentos'; }
     saveUi(); render(); return;
   }
@@ -283,6 +298,10 @@ document.addEventListener('change', (e) => {
     inv[m] = { ...(inv[m] || {}), [k]: +el.value || 0 }; saveSettings({ invPlan: inv }); return;
   }
   if (el.dataset.note) { db.put('note', { id: 'note-' + el.dataset.note, month: +el.dataset.note, texto: el.value }); toast('Observação salva.'); return; }
+  if (el.dataset.act === 'stmt' && el.files[0]) {
+    const f = el.files[0]; el.value = '';
+    return B.importStatement(f, document.getElementById('stmtTarget')?.value);
+  }
   if (el.dataset.act === 'import' && el.files[0]) {
     const r = new FileReader();
     r.onload = async () => { try { const data = JSON.parse(r.result); if (await confirmBox('Importar este backup substituindo os dados atuais?')) { db.importAll(data, { replace: true }); toast('Backup importado.'); } } catch { toast('Arquivo inválido.', 'err'); } };
@@ -308,4 +327,5 @@ function exportCsv() {
 
 // ------------------------------------------------------------------ início
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js');
-db.initBackend().then(render);
+db.initBackend().then(() => { render(); B.autoBankSync(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') B.autoBankSync(); });
